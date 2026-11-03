@@ -36,7 +36,8 @@ if (process.env.ENABLE_COMPRESSION !== 'false') {
   app.use(
     compression({
       filter: (req, res) => {
-        if (String(req.originalUrl || req.url || '').includes('/curated-library-sync/blob/')) {
+        if (String(req.originalUrl || req.url || '').includes('/curated-library-sync/blob/') ||
+            String(req.originalUrl || req.url || '').includes('/set-library-sync/blob/')) {
           return false;
         }
         if (String(req.originalUrl || req.url || '').includes('/curated-library-sync/events')) {
@@ -49,6 +50,7 @@ if (process.env.ENABLE_COMPRESSION !== 'false') {
 }
 
 // 基础中间件
+app.use(`${apiPrefix}/set-library-sync`, express.json({ limit: '8mb', strict: true }));
 // 精选库快照可能明显大于通用接口的 JSON 限制；先在专用路径解析，后续通用解析器会跳过已读流。
 app.use(
   `${apiPrefix}/curated-library-sync`,

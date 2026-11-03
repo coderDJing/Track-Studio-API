@@ -2,6 +2,7 @@ const express = require('express');
 const fingerprintRoutes = require('./fingerprint');
 const curatedArtistRoutes = require('./curatedArtist');
 const curatedLibraryRoutes = require('./curatedLibrary');
+const setLibraryRoutes = require('./setLibrary');
 const healthRoutes = require('./health');
 const logger = require('../utils/logger');
 const errorReportRoutes = require('./errorReport');
@@ -46,6 +47,11 @@ router.get('/', (req, res) => {
 
       curatedArtistSync: {
         sync: describe('POST', '/curated-artist-sync/sync', '精选艺人快照同步')
+      },
+      setLibrarySync: {
+        pull: describe('POST', '/set-library-sync/pull', '拉取 SET 库快照'),
+        push: describe('POST', '/set-library-sync/push', '按修订号提交 SET 库快照'),
+        blob: describe('PUT/GET', '/set-library-sync/blob/:sha256', 'SET 音频、分析与波形断点传输')
       },
       curatedLibrarySync: {
         status: describe('POST', '/curated-library-sync/status', '精选库同步状态'),
@@ -114,6 +120,7 @@ router.use('/fingerprint-sync', fingerprintRoutes);
 // 精选艺人同步路由
 router.use('/curated-artist-sync', curatedArtistRoutes);
 router.use('/curated-library-sync', curatedLibraryRoutes);
+router.use('/set-library-sync', setLibraryRoutes);
 
 // 健康检查路由
 router.use('/health', healthRoutes);
@@ -142,6 +149,7 @@ router.use('*', (req, res) => {
       fingerprintSync: `${API_PREFIX}/fingerprint-sync/*`,
       curatedArtistSync: `${API_PREFIX}/curated-artist-sync/*`,
       curatedLibrarySync: `${API_PREFIX}/curated-library-sync/*`,
+      setLibrarySync: `${API_PREFIX}/set-library-sync/*`,
       health: `${API_PREFIX}/health/*`,
       errorReport: `${API_PREFIX}/error-report/*`,
       admin: `${API_PREFIX}/admin/*`

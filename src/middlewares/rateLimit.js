@@ -37,7 +37,8 @@ const basicRateLimit = rateLimit({
     if (req.path === '/health' || req.path === '/') {
       return true;
     }
-    if (String(req.originalUrl || req.url || '').includes('/curated-library-sync/blob/')) {
+    if (String(req.originalUrl || req.url || '').includes('/curated-library-sync/blob/') ||
+        String(req.originalUrl || req.url || '').includes('/set-library-sync/blob/')) {
       return true;
     }
     if (String(req.originalUrl || req.url || '').includes('/curated-library-sync/events')) {
