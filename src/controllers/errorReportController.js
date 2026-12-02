@@ -21,7 +21,7 @@ class ErrorReportController {
   static upload = asyncHandler(async (req, res) => {
     // 仅允许 Node 客户端（根据 User-Agent 判断）
     const userAgent = (req.headers['user-agent'] || '').toString();
-    const isNodeUA = /^node(?:\b|\/|$)/i.test(userAgent);
+    const isNodeUA = /^node(?:\b|\/|$)/i.test(userAgent) || userAgent === 'undici';
     if (!isNodeUA) {
       logger.security('非法错误日志上报客户端', {
         ip: req.ip,

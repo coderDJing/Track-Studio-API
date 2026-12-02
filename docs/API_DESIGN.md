@@ -438,7 +438,7 @@ curl -X POST "$BASE_URL/frkbapi/v1/curated-artist-sync/sync" \
 - 方法与路径：POST `/frkbapi/v1/error-report/upload`
 - 认证：需要 API 密钥（无需 `userKey`）
 - 速率限制：严格限流（5 次/5 分钟，按 IP 计数）
-- 请求头：`Content-Type: text/plain`，且 `User-Agent` 必须为 `node`（或以 `node/` 开头）
+- 请求头：`Content-Type: text/plain`。支持 Node 客户端的 `node`、`node/<版本>` 和桌面端默认的 `undici`。
 
 - 请求体：纯文本错误日志内容（文本文件原样内容），不需要 JSON；默认 ≤ 50MB（可通过 `ERROR_REPORT_MAX_SIZE` 调整）。
 

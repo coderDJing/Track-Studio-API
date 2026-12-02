@@ -453,7 +453,7 @@ POST `/frkbapi/v1/error-report/upload`
 - **请求头**:
   - `Authorization: Bearer <API_SECRET_KEY>`
   - `Content-Type: text/plain`
-  - `User-Agent: node`（必须是 Node 客户端，或以 `node/` 开头）
+  - `User-Agent` 支持 `node`、`node/<版本>` 和桌面端默认的 `undici`。
 - **请求体**:
   - 纯文本错误日志内容（客户端本地持有的日志文本原样提交），默认 ≤ 50MB（`ERROR_REPORT_MAX_SIZE` 可调）
 - **限流**:
