@@ -46,7 +46,10 @@ function createSetLibrarySyncService(options = {}) {
     protocolVersion: 1,
     revision: s?.revision || 0,
     nodes: s?.nodes || [],
-    items: s?.items || []
+    items: (s?.items || []).map((item) => ({
+      ...item,
+      blockId: item?.blockId ?? null
+    }))
   });
 
   async function collectUnusedBlobs(userKey) {

@@ -172,3 +172,57 @@ test('old unreferenced uploads release quota without removing another user’s b
   assert.equal(f.refs.has(`${key}/${old}`), false);
   assert.equal(f.physical.has(old), true);
 });
+
+test('pull normalizes legacy v1 snapshots without blockId and preserves pushed blockId', async () => {
+  const f = fixture();
+  const sha = 'a'.repeat(64);
+  const asset = { sha256: sha, size: 10 };
+  f.physical.set(sha, 10);
+  await f.service.beginBlob(key, sha, 10);
+  f.snapshots.set(key, {
+    userKey: key,
+    protocolVersion: 1,
+    revision: 1,
+    nodes: [node],
+    items: [
+      {
+        id: '22222222-2222-4222-8222-222222222222',
+        playlistId: node.id,
+        order: 1,
+        createdAtMs: 1,
+        fileName: 'legacy.mp3',
+        audio: asset,
+        analysis: asset,
+        waveform: null
+      }
+    ]
+  });
+  const legacy = await f.service.pull(key);
+  assert.equal(legacy.items[0].blockId, null);
+
+  const pushed = await f.service.push(key, {
+    protocolVersion: 1,
+    baseRevision: 1,
+    nodes: [node],
+    items: [
+      {
+        ...legacy.items[0],
+        blockId: '44444444-4444-4444-8444-444444444444'
+      },
+      {
+        ...legacy.items[0],
+        id: '33333333-3333-4333-8333-333333333333',
+        order: 2,
+        blockId: '44444444-4444-4444-8444-444444444444'
+      }
+    ]
+  });
+  assert.equal(pushed.revision, 2);
+  assert.deepEqual(
+    (await f.service.pull(key)).items.map((item) => item.blockId),
+    [
+      '44444444-4444-4444-8444-444444444444',
+      '44444444-4444-4444-8444-444444444444'
+    ]
+  );
+});

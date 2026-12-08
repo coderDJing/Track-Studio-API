@@ -16,6 +16,12 @@ const validAsset = (v) =>
   /^[a-f0-9]{64}$/.test(v.sha256) &&
   Number.isSafeInteger(v.size) &&
   v.size > 0;
+const validBlockId = (v) =>
+  typeof v === 'string' &&
+  v.length > 0 &&
+  v.length <= 128 &&
+  v.trim() === v &&
+  !/[\x00-\x1f]/.test(v);
 
 function validateSnapshot(payload) {
   const fail = () => {
@@ -87,7 +93,8 @@ function validateSnapshot(payload) {
       !validAsset(i.analysis) ||
       i.analysis.size > 8 * 1024 * 1024 ||
       (i.waveform !== null &&
-        (!validAsset(i.waveform) || i.waveform.size > 256 * 1024 * 1024))
+        (!validAsset(i.waveform) || i.waveform.size > 256 * 1024 * 1024)) ||
+      (i.blockId !== undefined && i.blockId !== null && !validBlockId(i.blockId))
     )
       fail();
     ids.add(i.id);
@@ -100,7 +107,8 @@ function validateSnapshot(payload) {
       fileName: i.fileName,
       audio: asset(i.audio),
       analysis: asset(i.analysis),
-      waveform: asset(i.waveform)
+      waveform: asset(i.waveform),
+      blockId: i.blockId ?? null
     };
   });
   return { protocolVersion: 1, nodes: [...nodes.values()], items };

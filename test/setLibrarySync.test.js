@@ -36,10 +36,13 @@ test('SET contract preserves repeated rows but de-duplicates asset accounting', 
   raw.items.push({
     ...raw.items[0],
     id: '33333333-3333-4333-8333-333333333333',
-    order: 2
+    order: 2,
+    blockId: 'block-pair-1'
   });
   const parsed = validateSnapshot(raw);
   assert.equal(parsed.items.length, 2);
+  assert.equal(parsed.items[0].blockId, null);
+  assert.equal(parsed.items[1].blockId, 'block-pair-1');
   assert.equal(snapshotAssets(parsed).length, 1);
 });
 test('SET contract rejects traversal, duplicate IDs, cycles, orphan rows and invalid protocol', () => {
@@ -49,7 +52,12 @@ test('SET contract rejects traversal, duplicate IDs, cycles, orphan rows and inv
     (p) => (p.nodes[0].parentId = id),
     (p) => (p.items[0].playlistId = ROOT),
     (p) => (p.protocolVersion = 2),
-    (p) => (p.items[0].analysis = { ...asset, size: 9e6 })
+    (p) => (p.items[0].analysis = { ...asset, size: 9e6 }),
+    (p) => (p.items[0].blockId = ''),
+    (p) => (p.items[0].blockId = ' padded '),
+    (p) => (p.items[0].blockId = 'bad\nblock'),
+    (p) => (p.items[0].blockId = 'x'.repeat(129)),
+    (p) => (p.items[0].blockId = 123)
   ]) {
     const raw = payload();
     change(raw);

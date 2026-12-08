@@ -13,7 +13,7 @@
 - `PUT /frkbapi/v1/set-library-sync/blob/:sha256`：按 Content-Range 分片上传，最大 8 MiB。
 - `GET /frkbapi/v1/set-library-sync/blob/:sha256`：授权后按 Range 断点下载。
 
-快照保存文件夹、SET 歌单及有独立 UUID 的曲目行。音频、完整曲目分析 JSON 和已有波形分别以
+快照保存文件夹、SET 歌单及有独立 UUID 的曲目行（含排序与排歌块 `blockId`）。音频、完整曲目分析 JSON 和已有波形分别以
 SHA-256 寻址；重复行共用音频。所有资源完成上传、校验并获得当前用户授权后才可提交快照。
 快照不保存机器绝对路径。音频与分析分别计入去重后的容量。
 
