@@ -35,7 +35,8 @@ router.post(
   handle(async (req, res) => {
     res.json({
       success: true,
-      data: await service.pull(req.userKey),
+      supportsAnalysisLocks: true,
+      data: await service.pull(req.userKey, req.body.supportsAnalysisLocks === true),
       quotaBytes: service.quotaBytes()
     });
   })
@@ -46,6 +47,7 @@ router.post(
   handle(async (req, res) => {
     res.json({
       success: true,
+      supportsAnalysisLocks: true,
       data: await service.push(req.userKey, req.body)
     });
   })

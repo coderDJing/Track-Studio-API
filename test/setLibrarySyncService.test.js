@@ -226,3 +226,34 @@ test('pull normalizes legacy v1 snapshots without blockId and preserves pushed b
     ]
   );
 });
+
+test('legacy writes preserve analysis locks on the same audio and upgraded clients can unlock', async () => {
+  const f = fixture();
+  const asset = { sha256: 'a'.repeat(64), size: 10 };
+  f.physical.set(asset.sha256, asset.size);
+  await f.service.beginBlob(key, asset.sha256, asset.size);
+  const item = {
+    id: '22222222-2222-4222-8222-222222222222',
+    playlistId: node.id,
+    fileName: 'track.mp3',
+    order: 1,
+    createdAtMs: 1,
+    audio: asset,
+    analysis: asset,
+    waveform: null,
+    analysisLocked: true
+  };
+  await f.service.push(key, { ...content(), supportsAnalysisLocks: true, items: [item] });
+  const legacy = await f.service.pull(key);
+  assert.equal('analysisLocked' in legacy.items[0], false);
+  await f.service.push(key, { ...legacy, baseRevision: 1 });
+  const current = await f.service.pull(key, true);
+  assert.equal(current.items[0].analysisLocked, true);
+  await assert.rejects(
+    f.service.push(key, { ...legacy, baseRevision: 2, supportsAnalysisLocks: true }),
+    /SET_SYNC_INVALID_SNAPSHOT/
+  );
+  current.items[0].analysisLocked = false;
+  const saved = await f.service.push(key, { ...current, baseRevision: 2, supportsAnalysisLocks: true });
+  assert.equal(saved.items[0].analysisLocked, false);
+});

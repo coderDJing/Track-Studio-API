@@ -94,7 +94,8 @@ function validateSnapshot(payload) {
       i.analysis.size > 8 * 1024 * 1024 ||
       (i.waveform !== null &&
         (!validAsset(i.waveform) || i.waveform.size > 256 * 1024 * 1024)) ||
-      (i.blockId !== undefined && i.blockId !== null && !validBlockId(i.blockId))
+      (i.blockId !== undefined && i.blockId !== null && !validBlockId(i.blockId)) ||
+      (i.analysisLocked !== undefined && typeof i.analysisLocked !== 'boolean')
     )
       fail();
     ids.add(i.id);
@@ -108,6 +109,7 @@ function validateSnapshot(payload) {
       audio: asset(i.audio),
       analysis: asset(i.analysis),
       waveform: asset(i.waveform),
+      ...(i.analysisLocked !== undefined ? { analysisLocked: i.analysisLocked } : {}),
       blockId: i.blockId ?? null
     };
   });

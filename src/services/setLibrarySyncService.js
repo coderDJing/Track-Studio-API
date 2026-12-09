@@ -42,12 +42,15 @@ function createSetLibrarySyncService(options = {}) {
   const fail = (message, status = 400) => {
     throw Object.assign(new Error(message), { status });
   };
-  const publicSnapshot = (s) => ({
+  const publicSnapshot = (s, supportsAnalysisLocks) => ({
     protocolVersion: 1,
     revision: s?.revision || 0,
     nodes: s?.nodes || [],
-    items: (s?.items || []).map((item) => ({
+    items: (s?.items || []).map(({ analysisLocked, ...item }) => ({
       ...item,
+      ...(supportsAnalysisLocks
+        ? { analysisLocked: analysisLocked === true }
+        : {}),
       blockId: item?.blockId ?? null
     }))
   });
@@ -79,8 +82,11 @@ function createSetLibrarySyncService(options = {}) {
     }
   }
 
-  async function pull(userKey) {
-    return publicSnapshot(await Snapshot.findOne({ userKey }).lean());
+  async function pull(userKey, supportsAnalysisLocks = false) {
+    return publicSnapshot(
+      await Snapshot.findOne({ userKey }).lean(),
+      supportsAnalysisLocks
+    );
   }
   async function push(userKey, payload) {
     if (!Number.isSafeInteger(payload.baseRevision) || payload.baseRevision < 0)
@@ -90,6 +96,19 @@ function createSetLibrarySyncService(options = {}) {
       const previous = await Snapshot.findOne({ userKey }).lean();
       if ((previous?.revision || 0) !== payload.baseRevision)
         fail('SET_SYNC_REVISION_CONFLICT', 409);
+      const previousItems = new Map(
+        (previous?.items || []).map((item) => [item.id, item])
+      );
+      for (const item of next.items) {
+        const old = previousItems.get(item.id);
+        if (payload.supportsAnalysisLocks === true) {
+          if (typeof item.analysisLocked !== 'boolean')
+            fail('SET_SYNC_INVALID_SNAPSHOT');
+        } else {
+          item.analysisLocked =
+            old?.audio.sha256 === item.audio.sha256 && old.analysisLocked === true;
+        }
+      }
       const assets = snapshotAssets(next);
       if (assets.reduce((n, a) => n + a.size, 0) > quotaBytes())
         fail('SET_SYNC_QUOTA_EXCEEDED');
@@ -128,7 +147,7 @@ function createSetLibrarySyncService(options = {}) {
           throw e;
         }
       }
-      return publicSnapshot(saved);
+      return publicSnapshot(saved, payload.supportsAnalysisLocks === true);
     });
   }
   async function beginBlob(userKey, sha256, size) {
