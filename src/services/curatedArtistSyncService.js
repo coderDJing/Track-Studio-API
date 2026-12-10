@@ -76,7 +76,20 @@ class CuratedArtistSyncService {
       typeof options.hash === 'string' ? options.hash.trim().toLowerCase() : ''
     );
 
-    const snapshotDoc = await UserCuratedArtistSnapshot.getOrCreate(userKey);
+    let snapshotDoc = await UserCuratedArtistSnapshot.getOrCreate(userKey);
+    for (;;) {
+      try {
+        return await this.mergeSnapshot(snapshotDoc, normalizedClientItems, clientStats, startedAt);
+      } catch (error) {
+        if (error.name !== 'DocumentNotFoundError') throw error;
+        // Another device saved first. Only retry against the same snapshot, even after a reset.
+        snapshotDoc = await UserCuratedArtistSnapshot.findById(snapshotDoc._id);
+        if (!snapshotDoc) throw error;
+      }
+    }
+  }
+
+  async mergeSnapshot(snapshotDoc, normalizedClientItems, clientStats, startedAt) {
     const previousLastSyncAt = snapshotDoc.lastSyncAt;
     const serverItems = UserCuratedArtistSnapshot.normalizeItems(snapshotDoc.items || []);
     const serverStats = UserCuratedArtistSnapshot.buildSnapshotStats(serverItems);
@@ -91,6 +104,11 @@ class CuratedArtistSyncService {
     const changed = mergedStats.collectionHash !== serverStats.collectionHash;
 
     if (changed) {
+      snapshotDoc.$where = {
+        collectionHash: snapshotDoc.$isDefault('collectionHash')
+          ? { $exists: false }
+          : snapshotDoc.collectionHash
+      };
       snapshotDoc.items = mergedItems;
       snapshotDoc.lastSyncAt = new Date();
       snapshotDoc.syncStats.totalSyncs += 1;

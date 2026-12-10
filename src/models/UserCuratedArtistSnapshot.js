@@ -242,22 +242,17 @@ userCuratedArtistSnapshotSchema.statics.calculateCollectionHash = calculateColle
 userCuratedArtistSnapshotSchema.statics.buildSnapshotStats = buildSnapshotStats;
 
 userCuratedArtistSnapshotSchema.statics.getOrCreate = async function(userKey) {
-  let snapshot = await this.findOne({ userKey });
+  const snapshot = await this.findOne({ userKey });
+  if (snapshot) return snapshot;
 
-  if (!snapshot) {
-    snapshot = await this.create({
-      userKey,
-      items: [],
-      totalArtists: 0,
-      totalCount: 0,
-      totalFingerprints: 0,
-      collectionHash: calculateCollectionHash([]),
-      lastSyncAt: null,
-      lastUpdateAt: new Date()
-    });
+  try {
+    return await this.create({ userKey });
+  } catch (error) {
+    if (error.code !== 11000 || !error.keyPattern?.userKey) throw error;
+    const existing = await this.findOne({ userKey });
+    if (existing) return existing;
+    throw error;
   }
-
-  return snapshot;
 };
 
 userCuratedArtistSnapshotSchema.pre('save', function(next) {
