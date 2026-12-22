@@ -279,23 +279,60 @@ function validateEntityTopology(nodes, files) {
   }
 }
 
-function validateOps(ops) {
+// 只过滤新写入；已有隐藏项仍可读取，也能按 ID 显式删除并产生墓碑。
+function hiddenNodeIds(nodes) {
+  const hidden = new Set();
+  for (const node of nodes) {
+    if (node.name.startsWith('.')) hidden.add(node.uuid);
+  }
+  if (!hidden.size) return hidden;
+  const children = new Map();
+  for (const node of nodes) {
+    if (!children.has(node.parentUuid)) children.set(node.parentUuid, []);
+    children.get(node.parentUuid).push(node.uuid);
+  }
+  for (const id of hidden) {
+    for (const child of children.get(id) || []) hidden.add(child);
+  }
+  return hidden;
+}
+
+function hiddenFile(file, hidden) {
+  return file.fileName.startsWith('.') || hidden.has(file.parentUuid);
+}
+
+function normalizeOps(ops) {
   if (!Array.isArray(ops)) {
     throw new CuratedLibrarySyncError(ERROR_CODES.INVALID_CURATED_LIBRARY_SNAPSHOT, 'ops 必须是数组');
   }
-  for (const op of ops) {
+  return ops.map((op) => {
     const type = String(op?.type || '');
     if (type === 'upsertNode') {
-      if (!sanitizeNode(op.node)) throw new CuratedLibrarySyncError(ERROR_CODES.INVALID_CURATED_LIBRARY_SNAPSHOT, '节点操作无效');
+      const node = sanitizeNode(op.node);
+      if (node) return { type, node };
     } else if (type === 'upsertFile' || type === 'undeleteFile') {
-      if (!sanitizeFile(op.file)) throw new CuratedLibrarySyncError(ERROR_CODES.INVALID_CURATED_LIBRARY_SNAPSHOT, '文件操作无效');
-    } else if (type === 'deleteNode') {
-      if (!isUuid(op.uuid)) throw new CuratedLibrarySyncError(ERROR_CODES.INVALID_CURATED_LIBRARY_SNAPSHOT, '删除节点 ID 无效');
-    } else if (type === 'deleteFile') {
-      if (!isUuid(op.fileId)) throw new CuratedLibrarySyncError(ERROR_CODES.INVALID_CURATED_LIBRARY_SNAPSHOT, '删除文件 ID 无效');
-    } else {
-      throw new CuratedLibrarySyncError(ERROR_CODES.INVALID_CURATED_LIBRARY_SNAPSHOT, '存在不支持的同步操作');
+      const file = sanitizeFile(op.file);
+      if (file) return { type, file };
+    } else if (type === 'deleteNode' && isUuid(op.uuid)) {
+      return { type, uuid: op.uuid };
+    } else if (type === 'deleteFile' && isUuid(op.fileId)) {
+      return { type, fileId: op.fileId };
     }
+    throw new CuratedLibrarySyncError(ERROR_CODES.INVALID_CURATED_LIBRARY_SNAPSHOT, '精选库操作无效');
+  });
+}
+
+// 旧客户端会先上传内容再发文件名。全批被忽略时只释放该批未引用的内容，
+// 不清理其他正在上传的文件，也不递增 revision 触发其他设备重复同步。
+async function releaseIgnoredUploads(userKey, files, ops) {
+  const ignored = new Set(ops.filter((op) => op.file).map((op) => op.file.sha256));
+  if (!ignored.size) return;
+  for (const file of files) ignored.delete(file.sha256);
+  for (const sha256 of ignored) {
+    const result = await UserCuratedLibraryBlob.deleteOne({ userKey, sha256, ready: true });
+    if (!result.deletedCount) continue;
+    const still = await UserCuratedLibraryBlob.exists({ sha256 });
+    await blobStore.unlinkBlobIfOrphan(sha256, !!still);
   }
 }
 
@@ -368,8 +405,7 @@ function applyOp(snapshot, op, nextRevision) {
   const type = String(op?.type || '');
   const now = Date.now();
   if (type === 'upsertNode') {
-    const node = sanitizeNode(op.node);
-    if (!node) return;
+    const node = op.node;
     const tombstoned = snapshot.tombstones.some(
       (item) => item.kind === 'node' && item.id === node.uuid
     );
@@ -399,8 +435,7 @@ function applyOp(snapshot, op, nextRevision) {
     return;
   }
   if (type === 'upsertFile' || type === 'undeleteFile') {
-    const file = sanitizeFile(op.file);
-    if (!file) return;
+    const file = op.file;
     const tombstoned = snapshot.tombstones.some(
       (item) => item.kind === 'file' && item.id === file.fileId
     );
@@ -504,10 +539,29 @@ function assertWritableProtocol(payload) {
 async function commitSnapshot(userKey, payload) {
   assertWritableProtocol(payload);
   let snapshot = await UserCuratedLibrarySnapshot.getOrCreate(userKey);
-  const nodes = normalizeEntityList(payload.nodes, sanitizeNode, 'nodes');
-  const files = normalizeEntityList(payload.files, sanitizeFile, 'files');
-  normalizeLegacyRootParents(nodes, files);
-  validateEntityTopology(nodes, files);
+  const incomingNodes = normalizeEntityList(payload.nodes, sanitizeNode, 'nodes');
+  const incomingFiles = normalizeEntityList(payload.files, sanitizeFile, 'files');
+  normalizeLegacyRootParents(incomingNodes, incomingFiles);
+  validateEntityTopology(incomingNodes, incomingFiles);
+  const hidden = hiddenNodeIds(incomingNodes);
+  const nodes = incomingNodes.filter((node) => !hidden.has(node.uuid));
+  const files = incomingFiles.filter((file) => !hiddenFile(file, hidden));
+  if (payload.replaceExisting === true && snapshot.snapshotReady) {
+    // 不能把过滤隐藏项解释成用户要删除已有的正常文件或整个曲库。
+    const excludedIds = new Set(
+      incomingFiles.filter((file) => hiddenFile(file, hidden)).map((file) => file.fileId)
+    );
+    if (
+      (excludedIds.size && !files.length && snapshot.files.length) ||
+      (hidden.size && !nodes.length && !files.length && (snapshot.nodes.length || snapshot.files.length)) ||
+      snapshot.nodes.some((node) => hidden.has(node.uuid) && !node.name.startsWith('.')) ||
+      snapshot.files.some((file) => excludedIds.has(file.fileId) && !file.fileName.startsWith('.'))
+    ) {
+      throw new CuratedLibrarySyncError(
+        ERROR_CODES.INVALID_CURATED_LIBRARY_SNAPSHOT, '隐藏项不能覆盖已有精选库内容'
+      );
+    }
+  }
   await assertSnapshotBlobsReady(userKey, files);
   if (payload.replaceExisting === true && snapshot.snapshotReady) {
     const nextRevision = (snapshot.revision || 0) + 1
@@ -679,9 +733,22 @@ async function pushOps(userKey, payload) {
     error.snapshot = toPublicSnapshot(snapshot);
     throw error;
   }
-  const ops = payload.ops;
-  validateOps(ops);
-  if (ops.length === 0) return toPublicSnapshot(snapshot);
+  const incoming = normalizeOps(payload.ops);
+  if (incoming.length === 0) return toPublicSnapshot(snapshot);
+  // 父节点可能只存在于上次快照，或在同批操作中晚于子节点出现。
+  const hidden = hiddenNodeIds([
+    ...snapshot.nodes,
+    ...incoming.filter((op) => op.node).map((op) => op.node)
+  ]);
+  const ops = incoming.filter((op) => {
+    if (op.node) return !hidden.has(op.node.uuid);
+    if (op.file) return !hiddenFile(op.file, hidden);
+    return true;
+  });
+  if (!ops.length) {
+    await releaseIgnoredUploads(userKey, snapshot.files, incoming);
+    return toPublicSnapshot(snapshot);
+  }
   const nextRevision = (snapshot.revision || 0) + 1;
   const next = {
     nodes: normalizeEntityList(snapshot.nodes || [], sanitizeNode, 'stored nodes'),
